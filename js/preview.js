@@ -215,16 +215,25 @@ function paintCollage(p, scraps, animate) {
   const toHeroEdge = Math.min((hero.w / 2) / Math.max(Math.abs(ux), 1e-6), (hero.h / 2) / Math.max(Math.abs(uy), 1e-6));
   const startGap = 1 / Math.hypot(ux / rx, uy / ry) + 6;
   const arrowLen = Math.min(70, dist - toHeroEdge - startGap - 8);
-  // Skip the arrow if it would be drawn across another photo.
-  const crossesScrap = len => [0.25, 0.5, 0.75, 1].some(t => {
-    const x = yearC.cx + ux * (startGap + len * t);
-    const y = yearC.cy + uy * (startGap + len * t);
-    return specs.some((s, i) => Math.abs(x - scrapCentres[i].cx) < s.w / 2 + 4 && Math.abs(y - scrapCentres[i].cy) < s.h / 2 + 4);
-  });
-  if (arrowLen > 22 && !crossesScrap(arrowLen)) {
+  // The arrow must not run across another photo or the margin note. If it would, draw it shorter; if that leaves too little, skip it.
+  const obstacles = [
+    ...specs.map((s, i) => ({ cx: scrapCentres[i].cx, cy: scrapCentres[i].cy, hw: s.w / 2 + 4, hh: s.h / 2 + 4 })),
+    ...(noteC ? [{ cx: noteC.cx, cy: noteC.cy, hw: notes[1].w / 2 + 8, hh: notes[1].h / 2 + 8 }] : []),
+  ];
+  const blocked = len => {
+    for (let d = 0; d <= len + 4; d += 6) {
+      const x = yearC.cx + ux * (startGap + d);
+      const y = yearC.cy + uy * (startGap + d);
+      if (obstacles.some(o => Math.abs(x - o.cx) < o.hw && Math.abs(y - o.cy) < o.hh)) return true;
+    }
+    return false;
+  };
+  let drawLen = arrowLen;
+  while (drawLen > 22 && blocked(drawLen)) drawLen -= 6;
+  if (drawLen > 22) {
     const sx = yearC.cx + ux * startGap;
     const sy = yearC.cy + uy * startGap;
-    addPath(arrowPath(rand, sx, sy, sx + ux * arrowLen, sy + uy * arrowLen), "ink");
+    addPath(arrowPath(rand, sx, sy, sx + ux * drawLen, sy + uy * drawLen), "ink");
   }
 
   // Underline the year like a date jotted on the back of a print.
