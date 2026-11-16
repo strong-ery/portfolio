@@ -191,7 +191,7 @@ function paintCollage(p, scraps, animate) {
 
   let order = 0;
   const html = [];
-  specs.forEach((s, i) => html.push(scrapHtml(s, scrapCentres[i].cx, scrapCentres[i].cy, order++, rand() > 0.45)));
+  specs.forEach((s, i) => html.push(scrapHtml(s, scrapCentres[i].cx, scrapCentres[i].cy, order++, true)));
   html.push(heroHtml(p, hero, order++));
   html.push(noteHtml(notes[0].text, yearC.cx, yearC.cy, notes[0].rot, order++, "lg"));
   if (noteC) html.push(noteHtml(notes[1].text, noteC.cx, noteC.cy, notes[1].rot, order++, "md"));
