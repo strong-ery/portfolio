@@ -55,6 +55,9 @@ function collectScraps(p) {
     else if (m.type === "youtube" && m.id) extras.push({ kind: "video", src: `https://img.youtube.com/vi/${m.id}/hqdefault.jpg`, caption: "" });
   });
 
+  // Extra pictures that only show up in this collage, not in the article.
+  (p.scraps || []).forEach(sc => sc.src && photos.push({ kind: "photo", src: sc.src, caption: sc.caption || "" }));
+
   const unique = photos.filter((ph, i) => ph.src !== p.thumb && photos.findIndex(x => x.src === ph.src) === i);
   const step = unique.length / MAX_PHOTOS;
   const picked = unique.length <= MAX_PHOTOS
