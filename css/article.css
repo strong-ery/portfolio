@@ -78,6 +78,7 @@
 .embed-photo.fig-right { float: right; margin-left: 1.75rem; margin-right: -3.5rem; }
 .embed-photo.fig-wide { margin-left: -4rem; margin-right: -4rem; width: auto; max-width: none; }
 .embed-photo.fig-wide img { width: 100%; }
+.embed-photo.fig-small { max-width: 13rem; margin-left: auto; margin-right: auto; }
 .embed-photo.fig-full { clear: both; width: 100%; }
 .embed-photo.fig-full img { width: 100%; }
 

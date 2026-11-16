@@ -6,7 +6,7 @@ import { escapeHtml as esc } from "./dom-utils.js";
  *   # Heading            ## Smaller heading
  *   blank line = new paragraph; a plain line break stays a line break
  *   - list item          > quote          ---  (divider)
- *   ![caption](path){left}     an image right where you write it. Flags: left, right, wide, full
+ *   ![caption](path){left}     an image right where you write it. Flags: left, right, wide, full, small
  *   (image lines with no blank line between them sit side by side as one row)
  *   ::audio path | caption     ::youtube id | caption     ::vimeo id | caption
  *
@@ -18,7 +18,7 @@ export const COLOURS = {
   teal: "#2f7a74", blue: "#2f5f9a", purple: "#6c4a9a", pink: "#b04a82", accent: "#3d2f1e",
 };
 
-const IMAGE = /^!\[(.*?)\]\((.+?)\)(?:\{(left|right|wide|full)\})?\s*$/;
+const IMAGE = /^!\[(.*?)\]\((.+?)\)(?:\{(left|right|wide|full|small)\})?\s*$/;
 const EMBED = /^::(audio|youtube|vimeo)\s+(.+?)(?:\s*\|\s*(.*))?$/;
 
 function safeHref(url) {
