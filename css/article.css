@@ -36,8 +36,20 @@
   margin: 1.5rem 0;
 }
 
-.article-list { list-style: none; }
-.article-list li::before { content: "— "; color: var(--line2); }
+.article-list { list-style: none; padding: 0; }
+.article-list li { position: relative; padding-left: 1.5rem; line-height: 1.65; }
+.article-list li + li { margin-top: 0.55rem; }
+.article-list li::before {
+  content: "";
+  position: absolute;
+  left: 0.15rem;
+  top: 0.7em;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translateY(-50%);
+}
 
 .article-rule { clear: both; border: none; border-top: 1px dashed var(--line2); margin: 2.5rem 0; }
 
