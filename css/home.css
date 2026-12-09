@@ -347,3 +347,15 @@
   .inf-hero, .inf-face, .inf-art { transition: opacity 0.2s; }
   .inf-art { transform: none; }
 }
+
+/* Ultrawide: half the screen would make the picture taller than the window (and blurry, past its real size) while the
+   text stays small in a sea of empty page. Size the picture to the window instead and let the words grow. */
+@media (min-aspect-ratio: 2/1) and (min-width: 1700px) {
+  .intro-right { flex: 0 0 calc(70vh + 4rem); }
+  .denji-img { width: min(100%, 70vh); margin-bottom: calc(-0.21 * min(100%, 70vh)); }
+  .hero { padding-left: clamp(2.5rem, 6vw, 9rem); }
+  .hero-eyebrow { font-size: 13px; }
+  .hero-name { font-size: clamp(6.5rem, 11vh, 10rem); }
+  .hero-about { max-width: 44rem; font-size: 20px; }
+  .about-section { max-width: none; padding-left: clamp(2.5rem, 6vw, 9rem); }
+}
