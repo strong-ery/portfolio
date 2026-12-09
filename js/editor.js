@@ -263,18 +263,20 @@ function renderMediaList(){
 function addGroupImage(i){manifest[activeIdx].media[i].images.push({src:'',caption:''});renderMediaList();renderPreview()}
 function pickGroupImages(i){
   const fp=document.getElementById('fp-media');
-  fp.onchange=e=>{
+  fp.onchange=async e=>{
     const g=manifest[activeIdx].media[i];
-    Array.from(e.target.files).filter(f=>f.type.startsWith('image')).forEach(f=>g.images.push({src:withDir(f),caption:''}));
-    renderMediaList();renderPreview();fp.value='';
+    const files=Array.from(e.target.files).filter(f=>f.type.startsWith('image'));fp.value='';
+    for(const f of files){const src=await importFile(f);if(src)g.images.push({src,caption:''})}
+    renderMediaList();renderPreview();
   };fp.click();
 }
 function pickGroupImage(i,j){
   const fp=document.getElementById('fp-media-single');
-  fp.onchange=e=>{
-    const f=e.target.files[0];if(!f)return;
-    manifest[activeIdx].media[i].images[j].src=withDir(f);
-    renderMediaList();renderPreview();fp.value='';
+  fp.onchange=async e=>{
+    const f=e.target.files[0];fp.value='';if(!f)return;
+    const src=await importFile(f);if(!src)return;
+    manifest[activeIdx].media[i].images[j].src=src;
+    renderMediaList();renderPreview();
   };fp.click();
 }
 function addMedia(type){
@@ -574,6 +576,84 @@ function mediaDir(){
   return dirOf(p.thumb)||fromMedia||fromBody||('resources/'+(p.id||'new-entry')+'/');
 }
 function withDir(f){return mediaDir()+f.name}
+
+// ---- bringing files into the site ----
+// The browser can't tell us where a picked file lives, and can't write into the site on its own. Linking the
+// portfolio folder once (remembered between visits) lets the editor copy each picture or sound into
+// resources/<folder>/ itself, shrinking big pictures the way tools/optimize_images.py would.
+let _siteDir=null;
+const MAX_EDGE=2200,BIG=400*1024;
+
+function kvOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('manifest-editor',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function kvGet(k){try{const db=await kvOpen();return await new Promise(res=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch{return null}}
+async function kvSet(k,v){try{const db=await kvOpen();await new Promise(res=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=res;t.onerror=res})}catch{}}
+
+function folderLabel(){
+  const b=document.getElementById('folder-btn');if(!b)return;
+  b.textContent=_siteDir?'Site folder: '+_siteDir.name:'Link site folder…';
+}
+async function linkSiteFolder(){
+  try{
+    const h=await window.showDirectoryPicker({id:'portfolio-site',mode:'readwrite'});
+    try{await h.getFileHandle('index.html')}catch{showToast('That folder has no index.html. Pick the portfolio folder itself.');return}
+    _siteDir=h;await kvSet('site',h);folderLabel();showToast('Linked: '+h.name+'. New pictures get copied in.');
+  }catch(e){if(e.name!=='AbortError')showToast('Could not link: '+e.message)}
+}
+// The folder, ready to write to, or null if none is linked or you decline the permission prompt.
+async function siteDir(){
+  if(!_siteDir){_siteDir=await kvGet('site');folderLabel()}
+  if(!_siteDir)return null;
+  try{
+    if(await _siteDir.queryPermission({mode:'readwrite'})!=='granted'&&await _siteDir.requestPermission({mode:'readwrite'})!=='granted')return null;
+  }catch{return null}
+  return _siteDir;
+}
+
+function stamp(){const d=new Date(),p=n=>String(n).padStart(2,'0');return`pasted-${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`}
+
+// Big pictures are scaled to 2200px on the long edge and recompressed (PNG and WebP become WebP, JPG stays JPG). GIFs and small files pass through.
+async function shrink(file,name){
+  if(!/^image\/(png|jpeg|webp)$/.test(file.type))return{blob:file,name};
+  let bmp;try{bmp=await createImageBitmap(file)}catch{return{blob:file,name}}
+  const scale=Math.min(1,MAX_EDGE/Math.max(bmp.width,bmp.height));
+  if(file.size<=BIG&&scale===1){bmp.close();return{blob:file,name}}
+  const c=document.createElement('canvas');c.width=Math.round(bmp.width*scale);c.height=Math.round(bmp.height*scale);
+  c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);bmp.close();
+  const jpg=file.type==='image/jpeg';
+  const blob=await new Promise(r=>c.toBlob(r,jpg?'image/jpeg':'image/webp',jpg?0.85:0.9));
+  if(!blob||(blob.size>=file.size&&scale===1))return{blob:file,name};
+  return{blob,name:jpg?name:name.replace(/\.\w+$/,'')+'.webp'};
+}
+
+// Returns the path to write into the manifest, or null if the file could not be brought in.
+async function importFile(file,{needsCopy=false}={}){
+  const root=await siteDir();
+  let name=(!file.name||/^image\.\w+$/i.test(file.name))?stamp()+'.'+((file.type.split('/')[1]||'png').replace('jpeg','jpg')):file.name;
+  name=name.replace(/[^\w.\-]+/g,'-');
+  const dir=mediaDir();
+  if(!root){
+    if(needsCopy){showToast('Link the site folder first (top right) so this can be saved.');return null}
+    return dir+name;
+  }
+  try{
+    const out=await shrink(file,name);name=out.name;
+    let d=root;for(const part of dir.split('/').filter(Boolean))d=await d.getDirectoryHandle(part,{create:true});
+    // same name already there: reuse it if it is the same file, otherwise pick a free name
+    let n=name,i=1,reuse=false;
+    for(;;){
+      let existing=null;try{existing=await(await d.getFileHandle(n)).getFile()}catch{}
+      if(!existing)break;
+      if(existing.size===out.blob.size){reuse=true;break}
+      n=name.replace(/(\.\w+)?$/,m=>'-'+(++i)+(m||''));
+    }
+    if(!reuse){const w=await(await d.getFileHandle(n,{create:true})).createWritable();await w.write(out.blob);await w.close()}
+    const kb=b=>Math.round(b/1024)+' KB';
+    showToast((reuse?'Already in ':'Copied to ')+dir+n+(out.blob!==file?' ('+kb(file.size)+' → '+kb(out.blob.size)+')':''));
+    return dir+n;
+  }catch(e){
+    console.error('Import failed:',e);showToast('Could not copy '+file.name+': '+e.message);return null;
+  }
+}
 function pickInline(kind){
   const fp=document.getElementById('fp-inline');
   fp.accept=kind==='audio'?'audio/*':'image/*';
@@ -583,9 +663,12 @@ function pickInline(kind){
     insertFiles(files);
   };fp.click();
 }
-function insertFiles(files){
-  const dir=mediaDir();
-  const lines=files.map(f=>f.type.startsWith('audio')?`::audio ${dir}${f.name} | `:`![](${dir}${f.name})`);
+async function insertFiles(files,opts){
+  const lines=[];
+  for(const f of files){
+    const path=await importFile(f,opts);
+    if(path)lines.push(f.type.startsWith('audio')?`::audio ${path} | `:`![](${path})`);
+  }
   if(lines.length)insertBlock(lines.join('\n'));
 }
 function addVideo(){
@@ -599,6 +682,12 @@ function addVideo(){
 function insertDivider(){insertBlock('---')}
 
 document.getElementById('article-input').addEventListener('input',updateArticle);
+// Pasting a screenshot (or a copied image) puts it into the text where the cursor is.
+document.getElementById('article-input').addEventListener('paste',e=>{
+  const files=Array.from(e.clipboardData.files).filter(f=>f.type.startsWith('image/'));
+  if(!files.length)return;
+  e.preventDefault();insertFiles(files,{needsCopy:true});
+});
 document.getElementById('article-input').addEventListener('dragover',e=>e.preventDefault());
 document.getElementById('article-input').addEventListener('drop',e=>{
   if(!e.dataTransfer.files.length)return;
@@ -614,24 +703,26 @@ document.addEventListener('keydown',e=>{
 
 function pickThumb(){
   const fp=document.getElementById('fp-thumb');
-  fp.onchange=e=>{
-    const f=e.target.files[0];if(!f)return;
-    const name=mediaDir()+f.name;
+  fp.onchange=async e=>{
+    const f=e.target.files[0];fp.value='';if(!f)return;
+    const name=await importFile(f);if(!name)return;
     manifest[activeIdx].thumb=name;
     document.getElementById('f-thumb').value=name;
-    renderSidebar();renderPreview();fp.value='';
-    showToast('Thumbnail path: '+name+' (put the file there)');
+    renderSidebar();renderPreview();
+    if(!_siteDir)showToast('Thumbnail path: '+name+' (link the site folder to copy files automatically)');
   };fp.click();
 }
 
 function pickMediaBatch(){
   const fp=document.getElementById('fp-media');
-  fp.onchange=e=>{
-    Array.from(e.target.files).forEach(f=>{
+  fp.onchange=async e=>{
+    const files=Array.from(e.target.files);fp.value='';
+    for(const f of files){
+      const src=await importFile(f);if(!src)continue;
       const type=f.type.startsWith('audio')?'audio':'image';
-      (manifest[activeIdx].media=manifest[activeIdx].media||[]).push({type,src:withDir(f),caption:''});
-    });
-    renderMediaList();renderPreview();fp.value='';
+      (manifest[activeIdx].media=manifest[activeIdx].media||[]).push({type,src,caption:''});
+    }
+    renderMediaList();renderPreview();
   };fp.click();
 }
 
@@ -639,10 +730,11 @@ let _pendingMediaIdx=null;
 function pickMediaFor(i){
   _pendingMediaIdx=i;
   const fp=document.getElementById('fp-media-single');
-  fp.onchange=e=>{
-    const f=e.target.files[0];if(!f)return;
-    manifest[activeIdx].media[_pendingMediaIdx].src=withDir(f);
-    renderMediaList();renderPreview();fp.value='';
+  fp.onchange=async e=>{
+    const f=e.target.files[0];fp.value='';if(!f)return;
+    const src=await importFile(f);if(!src)return;
+    manifest[activeIdx].media[_pendingMediaIdx].src=src;
+    renderMediaList();renderPreview();
   };fp.click();
 }
 
@@ -662,5 +754,7 @@ document.addEventListener('click',e=>{
 });
 
 window.addEventListener('resize', scaleDrawerPreview);
+
+kvGet('site').then(h=>{if(h&&!_siteDir){_siteDir=h;folderLabel()}});
 
 showImport();
