@@ -146,3 +146,25 @@ input[type=file]{display:none}
 .article-preview .article-flow{margin:0 auto}
 .audio-btn,.audio-progress-wrap{cursor:pointer}
 .drawer-preview-wrap{background:var(--bg)}
+
+/* article preview: laid out at the real page width, shrunk to fit the pane */
+.article-preview{overflow-x:hidden}
+.article-scale{margin:0 auto}
+.article-hint{font-size:10px;color:var(--dim);margin-left:4px}
+
+/* pictures in the preview can be dragged and re-placed */
+.article-preview figure[data-l]{position:relative;cursor:grab}
+.article-preview figure.is-dragging{opacity:0.35}
+.fig-tools{display:none;position:absolute;top:-13px;left:50%;transform:translateX(-50%);z-index:20;gap:2px;padding:2px;background:var(--accent);border-radius:5px;box-shadow:0 2px 6px rgba(0,0,0,0.3);white-space:nowrap;font-family:var(--font-body);line-height:1;cursor:default}
+figure[data-l]:hover>.fig-tools{display:flex}
+.fig-tools button{font:inherit;font-size:10px;letter-spacing:0.04em;color:var(--bg);background:none;border:none;border-radius:3px;padding:3px 6px;cursor:pointer}
+.fig-tools button:hover{background:rgba(255,255,255,0.2)}
+.fig-tools button.on{background:rgba(255,255,255,0.32)}
+
+/* where a dropped picture will land */
+#article-preview .drop-before{box-shadow:0 -4px 0 0 var(--accent)}
+#article-preview .drop-after{box-shadow:0 4px 0 0 var(--accent)}
+#article-preview .drop-left{box-shadow:-5px 0 0 0 var(--accent)}
+#article-preview .drop-right{box-shadow:5px 0 0 0 var(--accent)}
+#article-preview .drop-join-before{box-shadow:-6px 0 0 0 var(--accent)}
+#article-preview .drop-join-after{box-shadow:6px 0 0 0 var(--accent)}

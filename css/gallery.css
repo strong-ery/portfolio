@@ -40,6 +40,12 @@ body.gallery-open { overflow: hidden; }
 
 .gallery-item:hover img { filter: sepia(0%); }
 
+/* sound and video sit on the same kind of print as a picture, without the extra shadow of their article versions */
+.gallery-embed .embed-video { margin: 0; }
+.gallery-embed .embed-ratio, .gallery-embed .audio-card { box-shadow: none; }
+.gallery-embed .audio-card { border: none; background: none; padding: 0.6rem 0.4rem; margin: 0; max-width: none; }
+.gallery-break { height: 0; }
+
 .gallery-item-caption {
   padding: 0.35rem 0.4rem 0.2rem;
   font-family: var(--font-body);

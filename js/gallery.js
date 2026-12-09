@@ -1,4 +1,5 @@
 import { escapeHtml } from "./dom-utils.js";
+import { audioHtml, videoHtml } from "./markup.js";
 
 let lbIndex = 0;
 let lbImages = [];
@@ -60,6 +61,18 @@ export function renderGallery(p, container) {
           </div>
           ${useGrid ? "" : `<p class="gallery-item-caption group-caption">${escapeHtml(m.images[0].caption || "")}</p>`}
         </div>`);
+    } else if (m.type === "audio" && m.src) {
+      gridParts.push(`<div class="gallery-item gallery-embed">${audioHtml(m.src, m.caption)}</div>`);
+
+    } else if ((m.type === "youtube" || m.type === "vimeo") && m.id) {
+      const src = m.type === "youtube"
+        ? `https://www.youtube.com/embed/${encodeURIComponent(m.id)}`
+        : `https://player.vimeo.com/video/${encodeURIComponent(m.id)}`;
+      gridParts.push(`<div class="gallery-item gallery-embed">${videoHtml(src, m.caption)}</div>`);
+
+    } else if (m.type === "break") {
+      // Starts a new row: whatever comes next sits below everything above.
+      gridParts.push(`<div class="gallery-break" aria-hidden="true"></div>`);
     }
   });
 
@@ -80,7 +93,7 @@ export function renderGallery(p, container) {
 
   waitForImagesAndLayout();
 
-  container.querySelectorAll(".gallery-item:not(.gallery-group)").forEach(item => {
+  container.querySelectorAll(".gallery-item:not(.gallery-group):not(.gallery-embed)").forEach(item => {
     item.addEventListener("click", () => openLightbox(lbFlat, parseInt(item.dataset.lbIndex)));
   });
 
@@ -162,16 +175,20 @@ function assignMasonryColumns() {
   grid.style.display  = "block";
   grid.style.position = "relative";
 
-  const items = Array.from(grid.querySelectorAll(".gallery-item"));
+  const items = Array.from(grid.querySelectorAll(".gallery-item, .gallery-break"));
   const colW  = (grid.clientWidth - GAP * (COLS - 1)) / COLS;
   const colH  = new Array(COLS).fill(0);
 
   items.forEach((item, i) => {
+    if (item.classList.contains("gallery-break")) {
+      colH.fill(Math.max(...colH));
+      return;
+    }
     item.style.position = "absolute";
     item.style.width    = colW + "px";
     item.style.margin   = "0";
 
-    const isLone = !item.classList.contains("gallery-group");
+    const isLone = !item.classList.contains("gallery-group") && !item.classList.contains("gallery-embed");
     const centerCol = Math.floor(COLS / 2);
     const col = isLone ? centerCol : colH.indexOf(Math.min(...colH));
     item.style.left = (col * (colW + GAP)) + "px";

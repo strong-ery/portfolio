@@ -26,7 +26,7 @@
 
   <div class="import-panel" id="import-panel">
     <div class="import-title">Manifest Editor</div>
-    <p style="color:var(--muted);font-size:12px;text-align:center;max-width:360px;line-height:1.7">Opens your manifest JSON directly from disk. All changes auto-save 2 seconds after you stop typing.</p>
+    <p style="color:var(--muted);font-size:12px;text-align:center;max-width:360px;line-height:1.7">Opens your manifest JSON directly from disk. Changes save to that file 2 seconds after you stop typing (Ctrl+S saves right away). Start Fresh asks where to put the file when you save.</p>
     <div style="display:flex;gap:0.75rem">
       <button class="btn primary" onclick="openFile()">Open File…</button>
       <button class="btn" onclick="loadEmpty()">Start Fresh</button>
@@ -76,13 +76,18 @@
     <button class="btn" onclick="setImageFlag('left')" title="Float the image on this line to the left">left</button>
     <button class="btn" onclick="setImageFlag('right')" title="Float the image on this line to the right">right</button>
     <button class="btn" onclick="setImageFlag('wide')">wide</button>
+    <button class="btn" onclick="setImageFlag('full')">full</button>
+    <button class="btn" onclick="setImageFlag('small')">small</button>
     <button class="btn" onclick="setImageFlag('')">inline</button>
     <button class="btn" onclick="pickInline('audio')">Audio…</button>
     <button class="btn" onclick="addVideo()">Video…</button>
+    <span class="tool-gap"></span>
+    <button class="btn" onclick="undoLayout()" title="Undo the last picture move or placement change">↶ Undo move</button>
+    <span class="article-hint">Drag a picture in the preview to move it. Drop it on the left or right edge of a paragraph to wrap text around it.</span>
   </div>
   <div class="article-panes">
     <textarea id="article-input" spellcheck="true" placeholder="Start writing. Drop images in to place them right here. Image lines with no blank line between them sit side by side."></textarea>
-    <div class="article-preview"><div class="article-flow" id="article-preview"></div></div>
+    <div class="article-preview"><div class="article-scale" id="article-scale"><div class="article-flow" id="article-preview"></div></div></div>
   </div>
 </div>
 

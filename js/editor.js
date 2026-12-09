@@ -17,6 +17,7 @@ async function openFile(){
     const text=await file.text();
     manifest=JSON.parse(text);
     if(!Array.isArray(manifest))throw new Error('Must be an array');
+    _lastSaved=snapshot();
     setFileStatus(handle.name,'saved');
     startEditor();
   }catch(e){
@@ -25,37 +26,65 @@ async function openFile(){
   }
 }
 
-async function scheduleAutoSave() {
-  if (!_fileHandle) return;
+// What was last written to the file. The dot in the top bar is filled only when the manifest matches it.
+let _lastSaved = null;
+const snapshot = () => JSON.stringify(manifest, null, 2);
+
+function scheduleAutoSave() {
+  if (!manifest.length && _lastSaved === null) return;
+  if (snapshot() === _lastSaved) { setFileStatus(null, 'saved'); return; }
   setFileStatus(null, 'unsaved');
   clearTimeout(_saveTimer);
-  _saveTimer = setTimeout(performAutosave, 3000);
+  _saveTimer = setTimeout(performAutosave, 2000);
 }
 
+// Two seconds after you stop typing: a copy in the browser, and the file itself if one is open.
 async function performAutosave() {
-  try {
-    localStorage.setItem('manifest_backup', JSON.stringify(manifest));
-    setFileStatus(null, 'saved');
-  } catch (e) {
-    console.error("Autosave failed:", e);
-  }
+  if (_saving) { _saveTimer = setTimeout(performAutosave, 500); return; }
+  try { localStorage.setItem('manifest_backup', snapshot()); } catch (e) { console.error('Backup failed:', e); }
+  if (_fileHandle) await writeFile(true);
 }
 
-async function saveFile() {
-  if (!_fileHandle || _saving) return;
+async function writeFile(quiet) {
   _saving = true;
+  const text = snapshot();
   try {
     const writable = await _fileHandle.createWritable();
-    await writable.write(JSON.stringify(manifest, null, 2));
+    await writable.write(text);
     await writable.close();
-    setFileStatus(_fileHandle.name, 'saved');
-    showToast('Saved to file');
+    _lastSaved = text;
+    setFileStatus(_fileHandle.name, snapshot() === text ? 'saved' : 'unsaved');
+    if (!quiet) showToast('Saved to file');
   } catch (e) {
-    console.error('Manual save failed:', e);
+    console.error('Save failed:', e);
+    setFileStatus(null, 'error');
+    showToast('Could not save: ' + e.message);
   } finally {
     _saving = false;
   }
 }
+
+// Save button / Ctrl+S. With no file open (Start Fresh) this asks where to put one.
+async function saveFile() {
+  if (_saving || !manifest) return;
+  clearTimeout(_saveTimer);
+  if (!_fileHandle) {
+    try {
+      _fileHandle = await window.showSaveFilePicker({
+        suggestedName: 'manifest.json',
+        types: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }],
+      });
+    } catch (e) {
+      if (e.name !== 'AbortError') showToast('Could not save: ' + e.message);
+      return;
+    }
+  }
+  await writeFile(false);
+}
+
+window.addEventListener('beforeunload', e => {
+  if (manifest.length && snapshot() !== _lastSaved) { e.preventDefault(); e.returnValue = ''; }
+});
 
 // Copy JSON button: uses live in-memory manifest if available, else falls back to localStorage autosave
 function copyAutosaveJSON(){
@@ -96,7 +125,7 @@ function showImport(){
   document.getElementById('editor-area').style.display='none';
 }
 
-function loadEmpty(){manifest=[];_fileHandle=null;document.getElementById('file-status').textContent='';startEditor()}
+function loadEmpty(){manifest=[];_fileHandle=null;_lastSaved=null;setFileStatus('not saved to a file yet','unsaved');startEditor()}
 
 function startEditor(){
   document.getElementById('import-panel').style.display='none';
@@ -168,6 +197,7 @@ function renderForm(){
     <div class="media-list" id="media-list"></div>
     <div class="media-add-row">
       <button class="btn" onclick="addMedia('image')">+ Image</button>
+      <button class="btn" onclick="addMedia('group')">+ Group</button>
       <button class="btn" onclick="addMedia('audio')">+ Audio</button>
       <button class="btn" onclick="addMedia('youtube')">+ YouTube</button>
       <button class="btn" onclick="addMedia('vimeo')">+ Vimeo</button>
@@ -212,7 +242,13 @@ function renderMediaList(){
     }else if(m.type==='youtube'||m.type==='vimeo'){
       body+=`<input value="${esc(m.id||'')}" placeholder="${m.type==='youtube'?'YouTube video ID':'Vimeo video ID'}" oninput="manifest[activeIdx].media[${i}].id=this.value;renderPreview()" style="margin-bottom:3px">`;
       body+=`<input value="${esc(m.caption||'')}" placeholder="caption" oninput="manifest[activeIdx].media[${i}].caption=this.value;renderPreview()">`;
-    }else{body+=`<span style="font-size:10px;color:var(--dim)">spacer</span>`}
+    }else if(m.type==='group'){
+      body+=`<input value="${esc(m.label||'')}" placeholder="group label" oninput="manifest[activeIdx].media[${i}].label=this.value" style="margin-bottom:5px">`;
+      (m.images||[]).forEach((im,j)=>{
+        body+=`<div style="border-left:2px solid var(--line);padding-left:6px;margin-bottom:4px"><div style="display:flex;gap:4px;margin-bottom:3px"><input value="${esc(im.src||'')}" placeholder="path/to/image" oninput="manifest[activeIdx].media[${i}].images[${j}].src=this.value;renderPreview()"><button class="btn" style="font-size:9px;padding:1px 6px" onclick="pickGroupImage(${i},${j})">…</button><button class="media-del" onclick="manifest[activeIdx].media[${i}].images.splice(${j},1);renderMediaList();renderPreview()">×</button></div><input value="${esc(im.caption||'')}" placeholder="caption" oninput="manifest[activeIdx].media[${i}].images[${j}].caption=this.value;renderPreview()"></div>`;
+      });
+      body+=`<div style="display:flex;gap:5px"><button class="btn" style="font-size:9px;padding:2px 7px" onclick="addGroupImage(${i})">+ image</button><button class="btn" style="font-size:9px;padding:2px 7px" onclick="pickGroupImages(${i})">Browse files…</button></div>`;
+    }else{body+=`<span style="font-size:10px;color:var(--dim)">starts a new row</span>`}
     item.innerHTML=`<span class="drag-handle">⠿</span><div class="media-body">${body}</div><button class="media-del" onclick="manifest[activeIdx].media.splice(${i},1);renderMediaList();renderPreview()">×</button>`;
     item.addEventListener('dragstart',e=>{dragSrc=i;item.classList.add('dragging');e.dataTransfer.effectAllowed='move'});
     item.addEventListener('dragend',()=>item.classList.remove('dragging'));
@@ -224,8 +260,25 @@ function renderMediaList(){
     el.appendChild(item);
   });
 }
+function addGroupImage(i){manifest[activeIdx].media[i].images.push({src:'',caption:''});renderMediaList();renderPreview()}
+function pickGroupImages(i){
+  const fp=document.getElementById('fp-media');
+  fp.onchange=e=>{
+    const g=manifest[activeIdx].media[i];
+    Array.from(e.target.files).filter(f=>f.type.startsWith('image')).forEach(f=>g.images.push({src:withDir(f),caption:''}));
+    renderMediaList();renderPreview();fp.value='';
+  };fp.click();
+}
+function pickGroupImage(i,j){
+  const fp=document.getElementById('fp-media-single');
+  fp.onchange=e=>{
+    const f=e.target.files[0];if(!f)return;
+    manifest[activeIdx].media[i].images[j].src=withDir(f);
+    renderMediaList();renderPreview();fp.value='';
+  };fp.click();
+}
 function addMedia(type){
-  const defaults={image:{type:'image',src:'',caption:''},audio:{type:'audio',src:'',caption:''},youtube:{type:'youtube',id:'',caption:''},vimeo:{type:'vimeo',id:'',caption:''},break:{type:'break'}};
+  const defaults={group:{type:'group',label:'',images:[]},image:{type:'image',src:'',caption:''},audio:{type:'audio',src:'',caption:''},youtube:{type:'youtube',id:'',caption:''},vimeo:{type:'vimeo',id:'',caption:''},break:{type:'break'}};
   (manifest[activeIdx].media=manifest[activeIdx].media||[]).push(defaults[type]||{type,src:'',caption:''});
   renderMediaList();renderPreview();
 }
@@ -238,7 +291,7 @@ function addLink(){(manifest[activeIdx].links=manifest[activeIdx].links||[]).pus
 
 function plain(t){return markup?markup.plainText(t):(t||'')}
 function articleStarted(p){return plain(p.body).trim().length>0||/^(!\[|::)/m.test(p.body||'')}
-function bodyHtml(t){return markup?markup.renderBody(t):''}
+function bodyHtml(t,marked){return markup?markup.renderBody(t,{marked}):''}
 
 function renderPreview(){
   scheduleAutoSave();
@@ -300,6 +353,7 @@ function openArticle(){
   document.getElementById('article-title').textContent=p.title||'(untitled)';
   input.value=p.body||'';
   document.getElementById('article-view').hidden=false;
+  scaleArticle();
   updateArticle();
   input.focus();
 }
@@ -314,8 +368,17 @@ function closeArticle(){
 function updateArticle(){
   const input=document.getElementById('article-input');
   if(activeIdx!==null)manifest[activeIdx].body=input.value;
-  const html=bodyHtml(input.value);
-  document.getElementById('article-preview').innerHTML=html||'<p class="article-empty">Nothing yet.</p>';
+  const html=bodyHtml(input.value,true);
+  const root=document.getElementById('article-preview');
+  root.innerHTML=html||'<p class="article-empty">Nothing yet.</p>';
+  root.querySelectorAll('figure[data-l]').forEach(fig=>{
+    fig.draggable=true;
+    const img=fig.querySelector('img');if(img)img.draggable=false;
+    const bar=document.createElement('span');bar.className='fig-tools';
+    bar.innerHTML=[['left','◧ left'],['right','right ◨'],['wide','wide'],['full','full'],['small','small'],['','inline']]
+      .map(([f,l])=>`<button type="button" data-flag="${f}" class="${fig.classList.contains('fig-'+f)||(!f&&!/fig-(left|right|wide|full|small)/.test(fig.className))?'on':''}">${l}</button>`).join('');
+    fig.appendChild(bar);
+  });
   document.getElementById('article-count').textContent=wordCount(plain(input.value))+' words';
   scheduleAutoSave();
 }
@@ -374,7 +437,143 @@ function setImageFlag(flag){
     return{text:v.slice(0,ls)+nl+v.slice(le),start:ls+nl.length,end:ls+nl.length};
   });
 }
-function mediaDir(){const p=manifest[activeIdx];return((p&&p.thumb)||'').replace(/[^\/]*$/,'')}
+// The browser only tells us a file's name, not where it lives, so work out the folder from what the entry already uses
+// (thumbnail, gallery pictures, pictures in the text), and otherwise guess resources/<id>/.
+// ---- placing pictures from the preview ----
+// Every picture in the preview knows which line of the text it came from (data-l), so it can be
+// moved by dragging it, or have its placement changed from the little bar that shows on hover.
+let _undo=[],_dragLine=null,_drop=null;
+
+function pushUndo(){_undo.push(ta().value);if(_undo.length>40)_undo.shift()}
+function undoLayout(){
+  if(!_undo.length){showToast('Nothing to undo');return}
+  ta().value=_undo.pop();updateArticle();showToast('Undone');
+}
+
+const FLAG_END=/\{(?:left|right|wide|full|small)\}\s*$/;
+const withFlag=(line,flag)=>line.replace(FLAG_END,'')+(flag?'{'+flag+'}':'');
+
+function setFlagAt(n,flag){
+  const lines=ta().value.replace(/\r/g,'').split('\n');
+  if(!/^!\[.*?\]\(.+?\)/.test(lines[n]||''))return;
+  pushUndo();
+  lines[n]=withFlag(lines[n].trimEnd(),flag);
+  ta().value=lines.join('\n');updateArticle();
+}
+
+// Which block is the pointer over, and where would a dropped picture land?
+function findDrop(e){
+  const root=document.getElementById('article-preview');
+  let el=e.target.closest&&e.target.closest('[data-l]');
+  if(el&&!root.contains(el))el=null;
+  if(!el){
+    let best=null,bd=Infinity;
+    for(const c of root.children){
+      if(!c.dataset.l)continue;
+      const r=c.getBoundingClientRect();
+      const d=e.clientY<r.top?r.top-e.clientY:e.clientY>r.bottom?e.clientY-r.bottom:0;
+      if(d<bd){bd=d;best=c}
+    }
+    el=best;
+  }
+  if(!el)return null;
+  const l=+el.dataset.l,end=+el.dataset.e;
+  if(_dragLine>=l&&_dragLine<=end)return null;
+  const r=el.getBoundingClientRect();
+  const xr=(e.clientX-r.left)/Math.max(r.width,1),yr=(e.clientY-r.top)/Math.max(r.height,1);
+  let mode;
+  if(el.tagName==='FIGURE')mode=xr<0.5?'join-before':'join-after';
+  else if(/^(P|UL|BLOCKQUOTE)$/.test(el.tagName)&&xr<0.28)mode='left';
+  else if(/^(P|UL|BLOCKQUOTE)$/.test(el.tagName)&&xr>0.72)mode='right';
+  else mode=yr<0.5?'before':'after';
+  return{el,mode,l,end};
+}
+
+function clearDrop(){
+  document.querySelectorAll('#article-preview [class*="drop-"]').forEach(x=>x.className=x.className.replace(/\bdrop-[\w-]+/g,'').trim());
+  _drop=null;
+}
+
+function movePicture(from,t){
+  const lines=ta().value.replace(/\r/g,'').split('\n');
+  if(!/^!\[.*?\]\(.+?\)/.test(lines[from]||''))return;
+  pushUndo();
+  let line=lines[from].trimEnd();
+  lines.splice(from,1);
+  // taking the picture out can leave two blank lines side by side; fold them
+  let cut=0;
+  if(from>0&&from<lines.length&&lines[from-1].trim()===''&&lines[from].trim()===''){lines.splice(from,1);cut=1}
+  const adj=n=>n<from?n:n-1-(cut&&n>from+1?1:0);
+  let at,join=false;
+  switch(t.mode){
+    case'before':at=adj(t.l);break;
+    case'after':at=adj(t.end)+1;break;
+    case'left':case'right':at=adj(t.l);line=withFlag(line,t.mode);break;
+    case'join-before':at=adj(t.l);join=true;break;
+    case'join-after':at=adj(t.end)+1;join=true;break;
+  }
+  if(join)line=withFlag(line,'');   // a row is evenly split; a float flag would fight it
+  if(!join&&at>0&&lines[at-1].trim()!==''){lines.splice(at,0,'');at++}
+  lines.splice(at,0,line);
+  if(join){const n=t.mode==='join-before'?at+1:at-1;if(lines[n])lines[n]=withFlag(lines[n].trimEnd(),'')}
+  if(!join&&lines[at+1]!==undefined&&lines[at+1].trim()!=='')lines.splice(at+1,0,'');
+  ta().value=lines.join('\n');updateArticle();
+  if(t.mode==='left'||t.mode==='right'){
+    const p=markup&&markup.parseBody(ta().value);
+    const next=p&&p.find(b=>b.type==='p'&&b.at>at);
+    if(next&&next.lines.join(' ').length<380)showToast('That paragraph is short, so the picture sits inline. Wrap needs a longer paragraph.');
+  }
+}
+
+function scaleArticle(){
+  const pane=document.querySelector('.article-preview'),box=document.getElementById('article-scale');
+  if(!pane||!box)return;
+  const W=860,k=Math.min(1,pane.clientWidth/W);
+  box.style.width=W+'px';box.style.zoom=k;
+}
+
+(function wirePreview(){
+  const root=document.getElementById('article-preview');
+  root.addEventListener('click',e=>{
+    const b=e.target.closest('.fig-tools button');if(!b)return;
+    e.preventDefault();
+    setFlagAt(+b.closest('figure').dataset.l,b.dataset.flag);
+  });
+  root.addEventListener('dragstart',e=>{
+    const fig=e.target.closest&&e.target.closest('figure[data-l]');
+    if(!fig){e.preventDefault();return}
+    _dragLine=+fig.dataset.l;fig.classList.add('is-dragging');
+    e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','picture');
+  });
+  root.addEventListener('dragover',e=>{
+    if(_dragLine===null)return;
+    e.preventDefault();
+    const d=findDrop(e);
+    clearDrop();
+    if(!d)return;
+    _drop=d;d.el.classList.add('drop-'+d.mode);
+  });
+  root.addEventListener('dragleave',e=>{if(!root.contains(e.relatedTarget))clearDrop()});
+  root.addEventListener('drop',e=>{
+    if(_dragLine===null)return;
+    e.preventDefault();
+    const d=_drop||findDrop(e);
+    const from=_dragLine;
+    _dragLine=null;clearDrop();
+    if(d)movePicture(from,d);
+  });
+  root.addEventListener('dragend',()=>{_dragLine=null;clearDrop();root.querySelectorAll('.is-dragging').forEach(x=>x.classList.remove('is-dragging'))});
+  window.addEventListener('resize',scaleArticle);
+})();
+
+function mediaDir(){
+  const p=manifest[activeIdx];if(!p)return'';
+  const dirOf=s=>(s&&s.includes('/'))?s.replace(/[^\/]*$/,''):'';
+  const fromBody=[...(p.body||'').matchAll(/!\[.*?\]\((.+?)\)|::audio\s+([^|\n]+)/g)].map(m=>dirOf((m[1]||m[2]).trim())).find(Boolean);
+  const fromMedia=(p.media||[]).flatMap(m=>m.type==='group'?(m.images||[]).map(i=>i.src):[m.src]).map(dirOf).find(Boolean);
+  return dirOf(p.thumb)||fromMedia||fromBody||('resources/'+(p.id||'new-entry')+'/');
+}
+function withDir(f){return mediaDir()+f.name}
 function pickInline(kind){
   const fp=document.getElementById('fp-inline');
   fp.accept=kind==='audio'?'audio/*':'image/*';
@@ -406,9 +605,9 @@ document.getElementById('article-input').addEventListener('drop',e=>{
   e.preventDefault();insertFiles(Array.from(e.dataTransfer.files));
 });
 document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();saveFile();return}
   if(document.getElementById('article-view').hidden)return;
   if(e.key==='Escape')closeArticle();
-  if((e.ctrlKey||e.metaKey)&&e.key==='s'){e.preventDefault();saveFile()}
   if((e.ctrlKey||e.metaKey)&&e.key==='b'){e.preventDefault();wrapSel('**','**','bold')}
   if((e.ctrlKey||e.metaKey)&&e.key==='i'){e.preventDefault();wrapSel('*','*','italic')}
 });
@@ -417,10 +616,11 @@ function pickThumb(){
   const fp=document.getElementById('fp-thumb');
   fp.onchange=e=>{
     const f=e.target.files[0];if(!f)return;
-    const name=f.name;
+    const name=mediaDir()+f.name;
     manifest[activeIdx].thumb=name;
     document.getElementById('f-thumb').value=name;
     renderSidebar();renderPreview();fp.value='';
+    showToast('Thumbnail path: '+name+' (put the file there)');
   };fp.click();
 }
 
@@ -429,7 +629,7 @@ function pickMediaBatch(){
   fp.onchange=e=>{
     Array.from(e.target.files).forEach(f=>{
       const type=f.type.startsWith('audio')?'audio':'image';
-      (manifest[activeIdx].media=manifest[activeIdx].media||[]).push({type,src:f.name,caption:''});
+      (manifest[activeIdx].media=manifest[activeIdx].media||[]).push({type,src:withDir(f),caption:''});
     });
     renderMediaList();renderPreview();fp.value='';
   };fp.click();
@@ -441,7 +641,7 @@ function pickMediaFor(i){
   const fp=document.getElementById('fp-media-single');
   fp.onchange=e=>{
     const f=e.target.files[0];if(!f)return;
-    manifest[activeIdx].media[_pendingMediaIdx].src=f.name;
+    manifest[activeIdx].media[_pendingMediaIdx].src=withDir(f);
     renderMediaList();renderPreview();fp.value='';
   };fp.click();
 }
